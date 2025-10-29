@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "AI Phishing Defender",
+  "version": "1.0.0",
+  "description": "Analyzes Gmail emails via local FastAPI and shows a banner.",
+  "permissions": [],
+  "host_permissions": ["http://127.0.0.1:8000/*", "http://localhost:8000/*"],
+
+  "content_scripts": [
+    {
+      "matches": ["https://mail.google.com/*"],
+      "js": ["content.js"],
+      "css": ["styles.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

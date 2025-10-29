@@ -1,3 +1,8 @@
+/*contentScript.js → sends email text to background.js
+background.js → calls http://localhost:8000/predict
+background.js → sends result back to contentScript.js
+*/
+
 function getEmailBody() {
   const emailElement = document.querySelector('.a3s'); 
   return emailElement ? emailElement.innerText : '';

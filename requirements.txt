@@ -1,5 +1,7 @@
-fastapi
-uvicorn
-transformers
-torch
+fastapi 
+uvicorn 
+transformers 
+torch 
 pydantic
+beautifulsoup4
+requests

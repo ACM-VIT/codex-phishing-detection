@@ -5,3 +5,4 @@ torch
 pydantic
 beautifulsoup4
 requests
+numpy

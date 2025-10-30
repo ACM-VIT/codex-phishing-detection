@@ -1,17 +1,24 @@
 // API-only Gmail analyzer (no worker, no link-count fallback)
 
 const API_URL = "http://127.0.0.1:8000/predict";
+const THREAD_BANNER_ID = "phish-banner-thread";
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
-async function waitForBodyText(node, timeoutMs = 4000) {
+async function waitForBodyText(timeoutMs = 4500) {
+  // Choose the message body with the most text (usually the expanded one)
+  const bodies = Array.from(document.querySelectorAll("div.a3s"));
+  let best = "";
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    const t = (node.innerText || "").trim();
-    if (t.length > 20) return t;
-    await sleep(150);
+    for (const b of bodies) {
+      const t = (b.innerText || "").trim();
+      if (t.length > best.length) best = t;
+    }
+    if (best.length > 40) break;
+    await sleep(120);
   }
-  return (node.innerText || "").trim();
+  return best;
 }
 
 async function classifyText(text) {
@@ -23,71 +30,142 @@ async function classifyText(text) {
   });
   const elapsedMs = Math.round(performance.now() - t0);
   if (!resp.ok) throw new Error(`API error: ${resp.status}`);
-  const data = await resp.json(); // { is_phishing, phishing_probability, ... }
+  const data = await resp.json(); // { is_phishing, phishing_probability, elapsed_ms, ... }
   return { data, elapsedMs };
 }
 
-(() => {
-  const GMAIL_BODY_SELECTOR = "div.a3s";
-  const BANNER_CLASS = "phishing-warning-banner";
+function headerSubjectEl() {
+  // Gmail subject in conversation view
+  return document.querySelector("h2.hP");
+}
 
-  function upsertBanner(container, text) {
-    let banner = container.querySelector(`.${BANNER_CLASS}`);
-    if (!banner) {
-      banner = document.createElement("div");
-      banner.className = BANNER_CLASS;
-      container.prepend(banner);
+function upsertSubjectBanner({ tone = "muted", title = "", meta = "" }) {
+  const subj = headerSubjectEl();
+  if (!subj) return null;
+
+  let banner = document.getElementById(THREAD_BANNER_ID);
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.id = THREAD_BANNER_ID;
+    banner.className = `phishing-warning-banner phishing-warning-banner--${tone}`;
+
+    // inline SVG to avoid external assets
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("class", "phishing-warning-banner__icon");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.innerHTML = `
+      <path fill="currentColor"
+        d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/>
+    `;
+
+    const content = document.createElement("div");
+    content.className = "phishing-warning-banner__content";
+
+    const titleEl = document.createElement("div");
+    titleEl.className = "phishing-warning-banner__title";
+    titleEl.textContent = title || "Analyzing email content…";
+
+    const metaEl = document.createElement("div");
+    metaEl.className = "phishing-warning-banner__meta";
+    metaEl.textContent = meta || "";
+
+    content.appendChild(titleEl);
+    if (meta) content.appendChild(metaEl);
+
+    banner.appendChild(icon);
+    banner.appendChild(content);
+
+    // Place the banner right under the subject
+    subj.insertAdjacentElement("afterend", banner);
+  } else {
+    // update tone
+    banner.className = `phishing-warning-banner phishing-warning-banner--${tone}`;
+    const titleEl = banner.querySelector(".phishing-warning-banner__title");
+    const metaEl = banner.querySelector(".phishing-warning-banner__meta");
+    if (titleEl) titleEl.textContent = title;
+    if (metaEl) metaEl.textContent = meta;
+    else if (meta) {
+      const m = document.createElement("div");
+      m.className = "phishing-warning-banner__meta";
+      m.textContent = meta;
+      banner.querySelector(".phishing-warning-banner__content")?.appendChild(m);
     }
-    banner.textContent = text;
-    return banner;
   }
 
-  function pct1(prob) {
-    const p = Math.max(0, Math.min(1, Number(prob) || 0));
-    // floor to avoid turning 0.999 into 100.0
-    return Math.min(99.9, Math.floor(p * 1000) / 10);
-  }
+  return banner;
+}
 
-  async function handleBody(body) {
-    if (!body || body.dataset.phishProcessed === "1") return;
+async function analyzeThreadOnce() {
+  const subj = headerSubjectEl();
+  if (!subj || subj.dataset.phishProcessed === "1") return;
 
-    const container = body.closest("div.adn, div.h7, div.if") || body;
-    const banner = upsertBanner(container, "AI INFO: Analyzing email content via API…");
-    try {
-      const text = await waitForBodyText(body, 4500);
-      if (!text) {
-        banner.textContent = "AI ERROR: No readable content to analyze.";
-        body.dataset.phishProcessed = "1";
-        return;
-      }
-      const { data, elapsedMs } = await classifyText(text);
-      const isPhish = !!data.is_phishing;
-      const p = pct1(data.phishing_probability);
+  // Show analyzing banner below the subject
+  upsertSubjectBanner({
+    tone: "muted",
+    title: "Analyzing with AI…",
+    meta: "Fetching result from local model",
+  });
 
-      banner.textContent = isPhish
-        ? `AI WARNING: Model verdict PHISHING (${p}% phishing probability) [via API in ${elapsedMs} ms].`
-        : `AI INFO: Likely safe (${(100 - p).toFixed(1)}% non-phishing) [via API in ${elapsedMs} ms].`;
-    } catch (e) {
-      console.warn("API call failed:", e);
-      banner.textContent = `AI ERROR: Analysis failed (${e.message}).`;
-    } finally {
-      body.dataset.phishProcessed = "1";
+  try {
+    const text = await waitForBodyText(4500);
+    if (!text) {
+      upsertSubjectBanner({
+        tone: "muted",
+        title: "No readable content found to analyze.",
+        meta: "",
+      });
+      subj.dataset.phishProcessed = "1";
+      return;
     }
-  }
 
-  function processAllMessages() {
-    document.querySelectorAll(GMAIL_BODY_SELECTOR).forEach((body) => handleBody(body));
-  }
+    const { data, elapsedMs } = await classifyText(text);
+    const p = Math.max(0, Math.min(1, Number(data.phishing_probability) || 0));
+    const pct = Math.min(99.9, Math.floor(p * 1000) / 10); // avoid 100.0
+    const isPhish = !!data.is_phishing;
 
-  function init() {
-    processAllMessages();
-    const observer = new MutationObserver(() => {
-      clearTimeout(init._t);
-      init._t = setTimeout(processAllMessages, 250);
+    if (isPhish) {
+      upsertSubjectBanner({
+        tone: "danger",
+        title: `Be careful with this message · ${pct}% phishing probability`,
+        meta: `Analyzed via API in ${elapsedMs} ms`,
+      });
+    } else {
+      upsertSubjectBanner({
+        tone: "ok",
+        title: `Looks safe · ${(100 - pct).toFixed(1)}% non‑phishing`,
+        meta: `Analyzed via API in ${elapsedMs} ms`,
+      });
+    }
+  } catch (e) {
+    upsertSubjectBanner({
+      tone: "danger",
+      title: "AI ERROR: Analysis failed",
+      meta: String(e && e.message ? e.message : e),
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+  } finally {
+    subj.dataset.phishProcessed = "1";
   }
+}
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
-})();
+function init() {
+  analyzeThreadOnce();
+
+  const observer = new MutationObserver(() => {
+    clearTimeout(init._t);
+    // Debounce to allow Gmail to finish re-rendering when navigating emails
+    init._t = setTimeout(() => {
+      // Reset guard when the subject changes
+      const subj = headerSubjectEl();
+      if (subj && !subj.dataset.phishProcessed) {
+        analyzeThreadOnce();
+      } else if (subj && document.getElementById(THREAD_BANNER_ID) && subj.dataset.phishProcessed !== "1") {
+        analyzeThreadOnce();
+      }
+    }, 250);
+  });
+
+  observer.observe(document.body, { childList: true, subtree: true });
+}
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+else init();

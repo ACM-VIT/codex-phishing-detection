@@ -3,7 +3,7 @@
 ![Forktober GIF](https://raw.githubusercontent.com/ACM-VIT/.github/master/profile/acm_gif_banner.gif)
 
 <!-- Project Title -->
-<h2>Email Phishing Detectorr</h2>
+<h2>Email Phishing Detector</h2>
 
 <p>Local FastAPI service and Chrome extension that rate Gmail threads for phishing, spam, and malicious links in real time.</p>
 

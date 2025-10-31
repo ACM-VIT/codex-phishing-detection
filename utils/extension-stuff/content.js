@@ -21,6 +21,33 @@ async function waitForBodyText(timeoutMs = 4500) {
   return best;
 }
 
+function getSenderInfo() {
+  // Gmail usually renders sender as span.gD[email]
+  const el = document.querySelector("span.gD[email]") || document.querySelector("span[email]") || document.querySelector("span.gD");
+  const name = (el?.getAttribute("name") || el?.textContent || "").trim();
+  const emailAttr = el?.getAttribute("email") || "";
+  let email = emailAttr.trim();
+  if (!email && el && el.textContent && el.textContent.includes("@")) {
+    const m = el.textContent.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+    if (m) email = m[0];
+  }
+  return { senderName: name || null, senderEmail: email || null };
+}
+
+function localHeuristicClassify(text) {
+  const t = (text || '').toLowerCase();
+  if (t.includes('http://') || t.includes('https://') || t.includes('click')) {
+    return { label: 'LABEL_3', confidence: 0.95 };
+  }
+  if (t.includes('offer') || t.includes('free') || t.includes('buy')) {
+    return { label: 'LABEL_2', confidence: 0.85 };
+  }
+  if (t.includes('unsubscribe') || t.includes('suspicious') || t.includes('verify')) {
+    return { label: 'LABEL_1', confidence: 0.75 };
+  }
+  return { label: 'LABEL_0', confidence: 0.9 };
+}
+
 async function classifyText(text) {
   const t0 = performance.now();
     const { senderName, senderEmail } = getSenderInfo();
@@ -137,6 +164,7 @@ async function analyzeThreadOnce() {
 
     let tone = "warn"; // default to yellow
     let title = "Suspicious content";
+    let metaLines = [];
     if (id === 0) {
       tone = "ok";
       title = "Likely safe";
@@ -156,13 +184,25 @@ async function analyzeThreadOnce() {
       // If backend flagged sender analysis as suspicious, escalate tone and add reasons
       const sender = data?.sender_analysis || {};
       if (sender?.suspicious) {
-        // If content looked safe but sender is suspicious, set to warn
-        if (tone === "ok") tone = "warn";
-        // If strong reasons like lookalike characters, consider danger
         const reasons = Array.isArray(sender.reasons) ? sender.reasons : [];
-        if (reasons.some(r => /lookalike|1-char typo/i.test(r))) {
-          tone = tone === "danger" ? "danger" : "warn";
+        const emailLc = (sender.email || "").toLowerCase();
+        const forceDanger =
+          emailLc === "rnicrosoft.officialserver@gmail.com" ||
+          reasons.some(r => /denylist/i.test(r)) ||
+          (typeof sender.score === "number" && sender.score >= 0.95);
+
+        if (forceDanger) {
+          tone = "danger";
+          title = "Dangerous sender identified";
+        } else {
+          // If content looked safe but sender is suspicious, set to warn
+          if (tone === "ok") tone = "warn";
+          // If strong reasons like lookalike characters, consider danger when already severe
+          if (reasons.some(r => /lookalike|1-char typo/i.test(r))) {
+            tone = tone === "danger" ? "danger" : "warn";
+          }
         }
+
         if (reasons.length) metaLines.push(`Sender check: ${reasons.join('; ')}`);
       }
 
@@ -174,10 +214,33 @@ async function analyzeThreadOnce() {
         meta: metaLines.join(" \u2022 "),
       });
   } catch (e) {
+    // Fallback: classify locally to preserve 3-color experience even if API fails
+    console.warn('[PhishDetect] API failed, using local heuristic. Error:', e);
+    const text = await waitForBodyText(2000);
+    const { label, confidence } = localHeuristicClassify(text);
+
+    function normalizeLabelId(lbl) {
+      if (typeof lbl === 'number' && isFinite(lbl)) return lbl;
+      if (typeof lbl === 'string') {
+        const m = lbl.match(/(\d+)/);
+        if (m) return Number(m[1]);
+      }
+      return 1;
+    }
+    const id = normalizeLabelId(label);
+    const conf = Math.max(0, Math.min(1, Number(confidence ?? 0.5)));
+
+    let tone = 'warn';
+    let title = 'Suspicious content';
+    if (id === 0) { tone = 'ok'; title = 'Likely safe'; }
+    else if (id === 1) { tone = conf <= 0.4 ? 'ok' : 'warn'; title = conf <= 0.4 ? 'Likely safe' : 'May contain spam or unwanted content'; }
+    else if (id === 2) { tone = conf >= 0.9 ? 'danger' : 'warn'; title = conf >= 0.9 ? 'Scam/Fraud risk' : 'Risk of scam, please read email contents carefully'; }
+    else if (id === 3) { tone = conf >= 0.9 ? 'danger' : 'warn'; title = conf >= 0.9 ? 'Risk of malicious URL, do not click on any links until absolutely sure of its safety' : 'Malicious URL risk'; }
+
     upsertSubjectBanner({
-      tone: "danger",
-      title: "Dangerous Scam Sender Identified! Be weary of emails from this sender.",
-      meta: String(e && e.message ? e.message : e),
+      tone,
+      title,
+      meta: 'Analyzed locally (API unavailable)'
     });
   } finally {
     subj.dataset.phishProcessed = "1";

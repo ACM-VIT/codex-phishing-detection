@@ -1,0 +1,67 @@
+.phishing-warning-banner {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: #FEF7E0;
+  border: 1px solid #F6C163;
+  color: #202124;
+  border-radius: 8px;
+  font-family: Roboto, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.15);
+}
+
+.phishing-warning-banner--danger {
+  background: #FEECEB;
+  border-color: #F28B82;
+}
+
+.phishing-warning-banner--ok {
+  background: #E6F4EA;
+  border-color: #81C995;
+}
+
+.phishing-warning-banner--warn {
+  background: #FEF7E0;
+  border-color: #F6C163;
+}
+
+.phishing-warning-banner--muted {
+  background: #F1F3F4;
+  border-color: #DADCE0;
+}
+
+.phishing-warning-banner__icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  margin-top: 2px;
+}
+
+.phishing-warning-banner__content {
+  display: grid;
+  gap: 2px;
+}
+
+.phishing-warning-banner__title {
+  font-weight: 600;
+}
+
+.phishing-warning-banner__meta {
+  color: #5f6368;
+  font-size: 12px;
+}
+
+.phishing-warning-banner--fixed {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 12px;
+  text-align: center;
+  z-index: 2147483647;
+  font-size: 16px;
+}

@@ -1,12 +1,9 @@
-// API-only Gmail analyzer (no worker, no link-count fallback)
-
 const API_URL = "http://localhost:8000/predict";
 const THREAD_BANNER_ID = "phish-banner-thread";
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 async function waitForBodyText(timeoutMs = 4500) {
-  // Choose the message body with the most text (usually the expanded one)
   const bodies = Array.from(document.querySelectorAll("div.a3s"));
   let best = "";
   const start = Date.now();
@@ -22,7 +19,6 @@ async function waitForBodyText(timeoutMs = 4500) {
 }
 
 function getSenderInfo() {
-  // Gmail usually renders sender as span.gD[email]
   const el = document.querySelector("span.gD[email]") || document.querySelector("span[email]") || document.querySelector("span.gD");
   const name = (el?.getAttribute("name") || el?.textContent || "").trim();
   const emailAttr = el?.getAttribute("email") || "";
@@ -101,10 +97,8 @@ function upsertSubjectBanner({ tone = "muted", title = "", meta = "" }) {
     banner.appendChild(icon);
     banner.appendChild(content);
 
-    // Place the banner right under the subject
     subj.insertAdjacentElement("afterend", banner);
   } else {
-    // update tone
     banner.className = `phishing-warning-banner phishing-warning-banner--${tone}`;
     const titleEl = banner.querySelector(".phishing-warning-banner__title");
     const metaEl = banner.querySelector(".phishing-warning-banner__meta");
@@ -162,18 +156,16 @@ async function analyzeThreadOnce() {
     const id = normalizeLabelId(data?.label);
     const conf = Math.max(0, Math.min(1, Number(data?.confidence ?? data?.score ?? 0.5)));
 
-    let tone = "warn"; // default to yellow
+    let tone = "warn";
     let title = "Suspicious content";
     let metaLines = [];
     if (id === 0) {
       tone = "ok";
       title = "Likely safe";
     } else if (id === 1) {
-      // If low confidence on 'suspicious', treat as safe to reduce false alarms
       if (conf <= 0.4) { tone = "ok"; title = "Likely safe"; }
       else { tone = "warn"; title = "May contain spam or unwanted content"; }
     } else if (id === 2) {
-      // Only mark red when fairly confident; otherwise warn
       if (conf >= 0.9) { tone = "danger"; title = "Scam/Fraud risk"; }
       else { tone = "warn"; title = "Risk of scam, please read email contents carefully"; }
     } else if (id === 3) {
@@ -181,7 +173,6 @@ async function analyzeThreadOnce() {
       else { tone = "warn"; title = "Malicious URL risk"; }
     }
 
-      // If backend flagged sender analysis as suspicious, escalate tone and add reasons
       const sender = data?.sender_analysis || {};
       if (sender?.suspicious) {
         const reasons = Array.isArray(sender.reasons) ? sender.reasons : [];
@@ -195,9 +186,7 @@ async function analyzeThreadOnce() {
           tone = "danger";
           title = "Dangerous sender identified";
         } else {
-          // If content looked safe but sender is suspicious, set to warn
           if (tone === "ok") tone = "warn";
-          // If strong reasons like lookalike characters, consider danger when already severe
           if (reasons.some(r => /lookalike|1-char typo/i.test(r))) {
             tone = tone === "danger" ? "danger" : "warn";
           }
@@ -214,7 +203,6 @@ async function analyzeThreadOnce() {
         meta: metaLines.join(" \u2022 "),
       });
   } catch (e) {
-    // Fallback: classify locally to preserve 3-color experience even if API fails
     console.warn('[PhishDetect] API failed, using local heuristic. Error:', e);
     const text = await waitForBodyText(2000);
     const { label, confidence } = localHeuristicClassify(text);

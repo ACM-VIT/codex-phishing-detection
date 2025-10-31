@@ -1,6 +1,3 @@
-// Simple proxy to call the local FastAPI from the service worker.
-// This avoids mixed-content/network issues from content scripts on https pages.
-
 const API_URL = "http://127.0.0.1:8000/predict";
 const ENABLE_API = true;
 
@@ -22,7 +19,7 @@ async function waitForBodyText(node, timeoutMs = 3500) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const t = (node.innerText || "").trim();
-    if (t.length > 20) return t; // lower threshold; always analyze via API
+    if (t.length > 20) return t;
     await sleep(150);
   }
   return (node.innerText || "").trim();

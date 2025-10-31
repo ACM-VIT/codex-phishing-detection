@@ -1,6 +1,6 @@
 // API-only Gmail analyzer (no worker, no link-count fallback)
 
-const API_URL = "http://127.0.0.1:8000/predict";
+const API_URL = "http://localhost:8000/predict";
 const THREAD_BANNER_ID = "phish-banner-thread";
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
@@ -30,12 +30,11 @@ async function classifyText(text) {
   });
   const elapsedMs = Math.round(performance.now() - t0);
   if (!resp.ok) throw new Error(`API error: ${resp.status}`);
-  const data = await resp.json(); // { is_phishing, phishing_probability, elapsed_ms, ... }
+  const data = await resp.json(); 
   return { data, elapsedMs };
 }
 
 function headerSubjectEl() {
-  // Gmail subject in conversation view
   return document.querySelector("h2.hP");
 }
 
@@ -99,7 +98,6 @@ async function analyzeThreadOnce() {
   const subj = headerSubjectEl();
   if (!subj || subj.dataset.phishProcessed === "1") return;
 
-  // Show analyzing banner below the subject
   upsertSubjectBanner({
     tone: "muted",
     title: "Analyzing with AI…",
@@ -119,23 +117,48 @@ async function analyzeThreadOnce() {
     }
 
     const { data, elapsedMs } = await classifyText(text);
-    const p = Math.max(0, Math.min(1, Number(data.phishing_probability) || 0));
-    const pct = Math.min(99.9, Math.floor(p * 1000) / 10); // avoid 100.0
-    const isPhish = !!data.is_phishing;
 
-    if (isPhish) {
-      upsertSubjectBanner({
-        tone: "danger",
-        title: `Be careful with this message · ${pct}% phishing probability`,
-        meta: `Analyzed via API in ${elapsedMs} ms`,
-      });
-    } else {
-      upsertSubjectBanner({
-        tone: "ok",
-        title: `Looks safe · ${(100 - pct).toFixed(1)}% non‑phishing`,
-        meta: `Analyzed via API in ${elapsedMs} ms`,
-      });
+    // Map label to color with simple confidence thresholds to avoid "everything is red/yellow"
+    function normalizeLabelId(lbl) {
+      if (typeof lbl === "number" && isFinite(lbl)) return lbl;
+      if (typeof lbl === "string") {
+        const m = lbl.match(/(\d+)/);
+        if (m) return Number(m[1]);
+        const s = lbl.toLowerCase();
+        if (s.includes("malicious")) return 3;
+        if (s.includes("scam") || s.includes("fraud")) return 2;
+        if (s.includes("suspicious") || s.includes("unwanted")) return 1;
+        if (s.includes("safe") || s.includes("ham") || s.includes("not phish")) return 0;
+      }
+      return 1;
     }
+
+    const id = normalizeLabelId(data?.label);
+    const conf = Math.max(0, Math.min(1, Number(data?.confidence ?? data?.score ?? 0.5)));
+
+    let tone = "warn"; // default to yellow
+    let title = "Suspicious content";
+    if (id === 0) {
+      tone = "ok";
+      title = "Likely safe";
+    } else if (id === 1) {
+      // If low confidence on 'suspicious', treat as safe to reduce false alarms
+      if (conf <= 0.4) { tone = "ok"; title = "Likely safe"; }
+      else { tone = "warn"; title = "May contain spam or unwanted content"; }
+    } else if (id === 2) {
+      // Only mark red when fairly confident; otherwise warn
+      if (conf >= 0.9) { tone = "danger"; title = "Scam/Fraud risk"; }
+      else { tone = "warn"; title = "Risk of scam, please read email contents carefully"; }
+    } else if (id === 3) {
+      if (conf >= 0.9) { tone = "danger"; title = "Risk of malicious URL, do not click on any links until absolutely sure of its safety"; }
+      else { tone = "warn"; title = "Malicious URL risk"; }
+    }
+
+    upsertSubjectBanner({
+      tone,
+      title,
+      meta: `Analyzed via API in ${elapsedMs} ms`,
+    });
   } catch (e) {
     upsertSubjectBanner({
       tone: "danger",
@@ -152,9 +175,7 @@ function init() {
 
   const observer = new MutationObserver(() => {
     clearTimeout(init._t);
-    // Debounce to allow Gmail to finish re-rendering when navigating emails
     init._t = setTimeout(() => {
-      // Reset guard when the subject changes
       const subj = headerSubjectEl();
       if (subj && !subj.dataset.phishProcessed) {
         analyzeThreadOnce();

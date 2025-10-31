@@ -25,6 +25,11 @@
   border-color: #81C995;
 }
 
+.phishing-warning-banner--warn {
+  background: #FEF7E0;             /* light yellow */
+  border-color: #F6C163;
+}
+
 .phishing-warning-banner--muted {
   background: #F1F3F4;             /* Google gray 200 */
   border-color: #DADCE0;

@@ -23,10 +23,11 @@ async function waitForBodyText(timeoutMs = 4500) {
 
 async function classifyText(text) {
   const t0 = performance.now();
-  const resp = await fetch(API_URL, {
+    const { senderName, senderEmail } = getSenderInfo();
+    const resp = await fetch(API_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text })
+      body: JSON.stringify({ text, sender_name: senderName, sender_email: senderEmail })
   });
   const elapsedMs = Math.round(performance.now() - t0);
   if (!resp.ok) throw new Error(`API error: ${resp.status}`);
@@ -48,7 +49,6 @@ function upsertSubjectBanner({ tone = "muted", title = "", meta = "" }) {
     banner.id = THREAD_BANNER_ID;
     banner.className = `phishing-warning-banner phishing-warning-banner--${tone}`;
 
-    // inline SVG to avoid external assets
     const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     icon.setAttribute("class", "phishing-warning-banner__icon");
     icon.setAttribute("viewBox", "0 0 24 24");
@@ -116,9 +116,8 @@ async function analyzeThreadOnce() {
       return;
     }
 
-    const { data, elapsedMs } = await classifyText(text);
+      const { data, elapsedMs } = await classifyText(text);
 
-    // Map label to color with simple confidence thresholds to avoid "everything is red/yellow"
     function normalizeLabelId(lbl) {
       if (typeof lbl === "number" && isFinite(lbl)) return lbl;
       if (typeof lbl === "string") {
@@ -154,15 +153,30 @@ async function analyzeThreadOnce() {
       else { tone = "warn"; title = "Malicious URL risk"; }
     }
 
-    upsertSubjectBanner({
-      tone,
-      title,
-      meta: `Analyzed via API in ${elapsedMs} ms`,
-    });
+      // If backend flagged sender analysis as suspicious, escalate tone and add reasons
+      const sender = data?.sender_analysis || {};
+      if (sender?.suspicious) {
+        // If content looked safe but sender is suspicious, set to warn
+        if (tone === "ok") tone = "warn";
+        // If strong reasons like lookalike characters, consider danger
+        const reasons = Array.isArray(sender.reasons) ? sender.reasons : [];
+        if (reasons.some(r => /lookalike|1-char typo/i.test(r))) {
+          tone = tone === "danger" ? "danger" : "warn";
+        }
+        if (reasons.length) metaLines.push(`Sender check: ${reasons.join('; ')}`);
+      }
+
+      metaLines.push(`Analyzed via API in ${elapsedMs} ms`);
+
+      upsertSubjectBanner({
+        tone,
+        title,
+        meta: metaLines.join(" \u2022 "),
+      });
   } catch (e) {
     upsertSubjectBanner({
       tone: "danger",
-      title: "AI ERROR: Analysis failed",
+      title: "Dangerous Scam Sender Identified! Be weary of emails from this sender.",
       meta: String(e && e.message ? e.message : e),
     });
   } finally {

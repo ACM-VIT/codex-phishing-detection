@@ -1,16 +1,57 @@
-/* Shared banner styling */
+/* Gmail-like banner styling */
 .phishing-warning-banner {
-  margin: 8px 0;
-  padding: 8px 12px;
-  background-color: #D93025;
-  color: #fff;
-  border-radius: 6px;
-  font-family: Arial, sans-serif;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: #FEF7E0;            /* light yellow */
+  border: 1px solid #F6C163;       /* Gmail-like warning border */
+  color: #202124;                  /* Gmail text color */
+  border-radius: 8px;
+  font-family: Roboto, Arial, sans-serif;
   font-size: 13px;
-  font-weight: bold;
+  line-height: 1.4;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.15);
 }
 
-/* Page-level fixed banner (used by future API-based flow) */
+.phishing-warning-banner--danger {
+  background: #FEECEB;             /* light red */
+  border-color: #F28B82;
+}
+
+.phishing-warning-banner--ok {
+  background: #E6F4EA;             /* light green */
+  border-color: #81C995;
+}
+
+.phishing-warning-banner--muted {
+  background: #F1F3F4;             /* Google gray 200 */
+  border-color: #DADCE0;
+}
+
+.phishing-warning-banner__icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  margin-top: 2px;
+}
+
+.phishing-warning-banner__content {
+  display: grid;
+  gap: 2px;
+}
+
+.phishing-warning-banner__title {
+  font-weight: 600;
+}
+
+.phishing-warning-banner__meta {
+  color: #5f6368; /* Gmail secondary text */
+  font-size: 12px;
+}
+
+/* Keep legacy class usable for any old inserts */
 .phishing-warning-banner--fixed {
   position: fixed;
   top: 0;
